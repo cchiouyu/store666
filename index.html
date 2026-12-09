@@ -118,13 +118,13 @@
 
     <!-- 2. 互動式月曆（週一至週日） -->
     <section class="rounded-2xl bg-appCard border border-appBorder p-3 space-y-2.5">
-      <!-- 點選類別切換器：開店日 / 特休（整天） -->
+      <!-- 點選類別切換器：選取開店日 / 選取特休 -->
       <div class="grid grid-cols-2 gap-1.5 bg-[#0b0d10] p-1 rounded-xl border border-appBorder">
         <button id="btnModeOpen" type="button" class="py-2 rounded-lg text-xs font-bold transition bg-amber-400 text-black shadow">
-          開店日
+          選取開店日
         </button>
         <button id="btnModeLeave" type="button" class="py-2 rounded-lg text-xs font-bold transition text-zinc-400 active:bg-white/5">
-          特休（整天）
+          選取特休
         </button>
       </div>
 
@@ -158,8 +158,8 @@
       </div>
     </section>
 
-    <!-- 3. 行事曆事件設定 -->
-    <section class="rounded-2xl bg-appCard border border-appBorder p-3.5 space-y-2.5">
+    <!-- 3. 行事曆事件設定（暫時隱藏，保留預設標題與時間設定） -->
+    <section class="hidden rounded-2xl bg-appCard border border-appBorder p-3.5 space-y-2.5">
       <div class="flex items-center justify-between gap-3">
         <label for="eventTitleInput" class="text-xs font-bold text-amber-300 shrink-0">開店標題</label>
         <input id="eventTitleInput" type="text" maxlength="30" placeholder="開店" class="w-44 bg-[#0b0d10] border border-appBorder focus:border-amber-400 rounded-xl px-3 py-1.5 text-[16px] font-semibold text-white text-right placeholder-zinc-500 focus:outline-none transition" />
@@ -192,16 +192,19 @@
       <!-- 已選日期清單 -->
       <div id="selectedDatesList" class="space-y-1.5"></div>
 
-      <!-- 主要同步按鈕 -->
+      <!-- 跨月份選取提示（選取超過一個月時自動顯示） -->
+      <div id="otherMonthsHint" class="hidden text-[11px] font-semibold text-sky-300 bg-sky-500/10 border border-sky-400/25 rounded-xl px-3 py-2 text-center tabular-nums"></div>
+
+      <!-- 主要同步按鈕（預設匯出全部已選月份） -->
       <div class="pt-1 space-y-2">
-        <button id="btnExportMonth" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-amber-400 text-black font-extrabold text-sm shadow-lg shadow-amber-500/20 active:scale-[0.98] transition disabled:opacity-35 disabled:active:scale-100 flex items-center justify-center gap-2">
+        <button id="btnExportAll" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-amber-400 text-black font-extrabold text-sm shadow-lg shadow-amber-500/20 active:scale-[0.98] transition disabled:opacity-35 disabled:active:scale-100 flex items-center justify-center gap-2">
           <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-          <span id="btnExportMonthText">保存並匯入 iOS 行事曆（本月 0 筆）</span>
+          <span id="btnExportAllText">保存並匯入 iOS 行事曆（共 0 筆）</span>
         </button>
 
-        <!-- 若其他月份也有已選日期，顯示全部匯出按鈕 -->
-        <button id="btnExportAll" type="button" class="hidden w-full py-2.5 px-4 rounded-xl bg-white/5 border border-appBorder text-zinc-200 font-semibold text-xs active:bg-white/10 transition">
-          匯出全部月份（共 0 筆）
+        <!-- 若跨月選取且本月有排程，提供僅匯出本月的次要按鈕 -->
+        <button id="btnExportMonth" type="button" class="hidden w-full py-2.5 px-4 rounded-xl bg-white/5 border border-appBorder text-zinc-300 font-semibold text-xs active:bg-white/10 transition">
+          僅匯出本月（0 筆）
         </button>
       </div>
     </section>
@@ -227,7 +230,7 @@
           <div class="font-bold text-amber-300">匯入 iOS 夫妻共享行事曆步驟</div>
           <ol class="list-decimal list-inside space-y-1">
             <li>請使用 iPhone 內建的 <strong>Safari 瀏覽器</strong>開啟此網頁。</li>
-            <li>在月曆點選所有要開店的日期與特休後，按 <strong>「保存並匯入 iOS 行事曆」</strong>（或多月排完按「匯出全部月份」），並在彈出視窗按 <strong>「下載」</strong>。</li>
+            <li>在月曆點選所有要開店的日期與特休（可切換多個月份一次選完），最後按 <strong>「保存並匯入 iOS 行事曆」</strong> 並在彈出視窗按 <strong>「下載」</strong>。</li>
             <li>點擊 Safari 網址列旁的 <strong>藍色下載箭頭（↓）</strong> → <strong>「下載項目」</strong> → 點開剛下載的 <code>.ics</code> 檔。</li>
             <li>跳出事件清單後點下方 <strong>「全部加入」</strong>，將「行事曆」切換成你和老婆共用的 <strong>共享行事曆類別</strong>。</li>
             <li>按下右上角 <strong>「完成」</strong>，雙方手機的內建行事曆就會立刻同步顯示！</li>
@@ -774,20 +777,35 @@
       const allOpenKeys = Array.from(state.selectedDates).sort();
       const allLeaveKeys = Array.from(state.selectedLeaveDates).sort();
       const allTotal = allOpenKeys.length + allLeaveKeys.length;
+      const allMonthsSet = new Set([...allOpenKeys, ...allLeaveKeys].map((k) => k.slice(0, 7)));
 
       document.getElementById('selectedListTitle').textContent = `${month}月已選排程（${monthTotal} 筆）`;
       document.getElementById('btnClearMonth').disabled = monthTotal === 0;
 
-      const btnExportMonth = document.getElementById('btnExportMonth');
-      btnExportMonth.disabled = monthTotal === 0;
-      document.getElementById('btnExportMonthText').textContent = `保存並匯入 iOS 行事曆（本月 ${monthTotal} 筆）`;
-
-      const btnExportAll = document.getElementById('btnExportAll');
-      if (allTotal > monthTotal) {
-        btnExportAll.classList.remove('hidden');
-        btnExportAll.textContent = `匯出全部月份（共 ${allTotal} 筆：開店 ${allOpenKeys.length} / 特休 ${allLeaveKeys.length}）`;
+      // 跨月份提示條
+      const hintEl = document.getElementById('otherMonthsHint');
+      if (allMonthsSet.size > 1) {
+        hintEl.textContent = `已跨 ${allMonthsSet.size} 個月份：開店 ${allOpenKeys.length} 筆 ／ 特休 ${allLeaveKeys.length} 筆（按下保存將全部匯出）`;
+        hintEl.classList.remove('hidden');
       } else {
-        btnExportAll.classList.add('hidden');
+        hintEl.classList.add('hidden');
+      }
+
+      // 主按鈕：永遠匯出全部已選月份
+      const btnExportAll = document.getElementById('btnExportAll');
+      btnExportAll.disabled = allTotal === 0;
+      document.getElementById('btnExportAllText').textContent =
+        allMonthsSet.size > 1
+          ? `保存並匯入全部月份（共 ${allTotal} 筆）`
+          : `保存並匯入 iOS 行事曆（共 ${allTotal} 筆）`;
+
+      // 次按鈕：僅在有其他月份排程且本月也有選取時顯示
+      const btnExportMonth = document.getElementById('btnExportMonth');
+      if (allTotal > monthTotal && monthTotal > 0) {
+        btnExportMonth.classList.remove('hidden');
+        btnExportMonth.textContent = `僅匯出 ${month} 月（${monthTotal} 筆）`;
+      } else {
+        btnExportMonth.classList.add('hidden');
       }
 
       if (monthTotal === 0) {
@@ -948,10 +966,10 @@
         saveDateSet(STORAGE_KEYS.SELECTED_DATES, state.selectedDates);
         saveDateSet(STORAGE_KEYS.SELECTED_LEAVE_DATES, state.selectedLeaveDates);
         renderCalendar();
-        showToast(`已清除 ${state.month} 月所有排程`);
+        showToast('已清除本月所有排程');
       });
 
-      // 匯出本月 .ics
+      // 匯出本月 .ics（次按鈕）
       document.getElementById('btnExportMonth').addEventListener('click', () => {
         const openKeys = getMonthSelectedKeys(state.selectedDates, state.year, state.month);
         const leaveKeys = getMonthSelectedKeys(state.selectedLeaveDates, state.year, state.month);
@@ -959,11 +977,15 @@
         downloadICS(openKeys, leaveKeys, filename);
       });
 
-      // 匯出全部月份 .ics
+      // 匯出全部月份 .ics（黃色主按鈕）
       document.getElementById('btnExportAll').addEventListener('click', () => {
         const openKeys = Array.from(state.selectedDates).sort();
         const leaveKeys = Array.from(state.selectedLeaveDates).sort();
-        downloadICS(openKeys, leaveKeys, 'shop-schedule-all.ics');
+        const monthsSet = new Set([...openKeys, ...leaveKeys].map((k) => k.slice(0, 7)));
+        const filename = monthsSet.size === 1
+          ? `shop-schedule-${Array.from(monthsSet)[0]}.ics`
+          : 'shop-schedule-all.ics';
+        downloadICS(openKeys, leaveKeys, filename);
       });
 
       // 折疊教學卡片
