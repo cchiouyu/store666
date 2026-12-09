@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>開店排班</title>
+
+  <!-- LINE / 社群連結預覽設定 -->
+  <meta name="description" content="陸遛儿文具所 開店與特休排班" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://cchiouyu.github.io/Shop/" />
+  <meta property="og:title" content="陸遛儿文具所｜開店排班" />
+  <meta property="og:description" content="快速排定開店日與特休，一鍵匯入夫妻共享行事曆" />
+  <meta property="og:image" content="https://cchiouyu.github.io/Shop/icon.jpg" />
+
+  <!-- 網站與 iPhone 主畫面圖示（上傳到 GitHub 的檔名需為小寫 icon.jpg） -->
+  <link rel="apple-touch-icon" sizes="180x180" href="icon.jpg" />
+  <link rel="icon" type="image/jpeg" href="icon.jpg" />
+
+  <!-- iOS PWA / 加入主畫面設定 -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="開店排班" />
+  <meta name="theme-color" content="#0b0d10" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            appBg: '#0b0d10',
+            appCard: '#16191f',
+            appBorder: '#272b33',
+          },
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', 'Inter', 'SF Pro Text', 'PingFang TC', 'Noto Sans TC', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    *, *::before, *::after {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+    html, body {
+      width: 100%;
+      max-width: 100vw;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      background-color: #0b0d10;
+      color: #f3f4f6;
+      overscroll-behavior-y: none;
+      -webkit-text-size-adjust: 100%;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .safe-top {
+      padding-top: max(env(safe-area-inset-top), 12px);
+    }
+    .safe-bottom {
+      padding-bottom: calc(28px + env(safe-area-inset-bottom));
+    }
+    .main-pad-top {
+      padding-top: calc(76px + max(env(safe-area-inset-top), 12px));
+    }
+  </style>
+</head>
+<body class="bg-appBg text-gray-100 font-sans antialiased selection:bg-amber-500/30">
+
+  <!-- 頂部固定導覽列 -->
+  <header class="fixed top-0 left-0 right-0 z-40 bg-[#0b0d10]/90 backdrop-blur-md border-b border-appBorder safe-top">
+    <div class="w-full max-w-md mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
+      <!-- 左側 Logo 與標題 -->
+      <div class="flex items-center gap-2 min-w-0">
+        <img src="icon.jpg" alt="陸遛儿文具所" onerror="this.style.display='none'" class="w-8 h-8 rounded-full object-cover border border-white/15 shrink-0 bg-[#d8d4cd]" />
+        <h1 class="text-lg font-bold tracking-tight text-white truncate">開店排班</h1>
+      </div>
+
+      <!-- 右側月份切換器與回本月按鈕 -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btnToday" type="button" class="hidden text-[11px] font-semibold px-2.5 py-1.5 rounded-xl bg-amber-500/15 text-amber-300 border border-amber-400/30 active:bg-amber-500/25 transition">
+          回本月
+        </button>
+        <div class="flex items-center bg-appCard rounded-full border border-appBorder p-0.5">
+          <button id="btnPrevMonth" type="button" aria-label="上個月" class="w-8 h-8 flex items-center justify-center rounded-full text-zinc-300 active:bg-white/10 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          </button>
+          <span id="headerMonthText" class="px-2 text-sm font-bold text-white tabular-nums whitespace-nowrap select-none">2026年12月</span>
+          <button id="btnNextMonth" type="button" aria-label="下個月" class="w-8 h-8 flex items-center justify-center rounded-full text-zinc-300 active:bg-white/10 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主要內容區 -->
+  <main class="w-full max-w-md mx-auto px-4 main-pad-top safe-bottom space-y-3.5">
+
+    <!-- 1. 本月已選統計摘要（開店 / 特休） -->
+    <section class="grid grid-cols-2 gap-2.5 text-center">
+      <button id="cardStatOpen" type="button" class="rounded-2xl bg-amber-500/10 border border-amber-400/40 py-2.5 px-3 flex items-center justify-between active:scale-[0.98] transition">
+        <span class="text-xs text-amber-300 font-semibold">本月開店</span>
+        <span id="statOpen" class="text-lg font-extrabold text-amber-400 tabular-nums">0 天</span>
+      </button>
+      <button id="cardStatLeave" type="button" class="rounded-2xl bg-sky-500/10 border border-sky-400/35 py-2.5 px-3 flex items-center justify-between active:scale-[0.98] transition">
+        <span class="text-xs text-sky-300 font-semibold">本月特休</span>
+        <span id="statLeave" class="text-lg font-extrabold text-sky-400 tabular-nums">0 天</span>
+      </button>
+    </section>
+
+    <!-- 2. 互動式月曆（週一至週日） -->
+    <section class="rounded-2xl bg-appCard border border-appBorder p-3 space-y-2.5">
+      <!-- 點選類別切換器：開店日 / 特休（整天） -->
+      <div class="grid grid-cols-2 gap-1.5 bg-[#0b0d10] p-1 rounded-xl border border-appBorder">
+        <button id="btnModeOpen" type="button" class="py-2 rounded-lg text-xs font-bold transition bg-amber-400 text-black shadow">
+          開店日
+        </button>
+        <button id="btnModeLeave" type="button" class="py-2 rounded-lg text-xs font-bold transition text-zinc-400 active:bg-white/5">
+          特休（整天）
+        </button>
+      </div>
+
+      <div class="flex items-center justify-between px-1">
+        <span id="calendarHintText" class="text-xs font-semibold text-zinc-300">點擊日期即可多選「開店日」</span>
+        <span class="text-[11px] text-zinc-400">再次點擊可取消</span>
+      </div>
+
+      <!-- 星期標題列 -->
+      <div class="grid grid-cols-7 text-center text-[11px] font-semibold text-zinc-400 pb-2 border-b border-appBorder">
+        <div>一</div>
+        <div>二</div>
+        <div>三</div>
+        <div>四</div>
+        <div>五</div>
+        <div class="text-[#60a5fa]">六</div>
+        <div class="text-[#f87171]">日</div>
+      </div>
+
+      <!-- 日期格子 -->
+      <div id="calendarGrid" class="grid grid-cols-7 gap-1.5"></div>
+
+      <!-- 圖例說明 -->
+      <div class="pt-2 border-t border-appBorder flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-zinc-400">
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#22c55e]"></span>早班</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#a855f7]"></span>夜班</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-zinc-500"></span>休假</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>開店日</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400"></span>特休</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>國定假日</span>
+      </div>
+    </section>
+
+    <!-- 3. 行事曆事件設定 -->
+    <section class="rounded-2xl bg-appCard border border-appBorder p-3.5 space-y-2.5">
+      <div class="flex items-center justify-between gap-3">
+        <label for="eventTitleInput" class="text-xs font-bold text-amber-300 shrink-0">開店標題</label>
+        <input id="eventTitleInput" type="text" maxlength="30" placeholder="開店" class="w-44 bg-[#0b0d10] border border-appBorder focus:border-amber-400 rounded-xl px-3 py-1.5 text-[16px] font-semibold text-white text-right placeholder-zinc-500 focus:outline-none transition" />
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <label for="leaveTitleInput" class="text-xs font-bold text-sky-300 shrink-0">特休標題</label>
+        <input id="leaveTitleInput" type="text" maxlength="30" placeholder="特休" class="w-44 bg-[#0b0d10] border border-appBorder focus:border-sky-400 rounded-xl px-3 py-1.5 text-[16px] font-semibold text-white text-right placeholder-zinc-500 focus:outline-none transition" />
+      </div>
+      <div class="pt-2 border-t border-appBorder text-[11px] text-zinc-400 space-y-1">
+        <div class="flex items-center justify-between gap-2">
+          <span class="shrink-0">開店時間</span>
+          <span class="text-zinc-200 font-medium tabular-nums text-right">週一～六 13:00–19:00 ｜ 週日 13:00–18:00</span>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="shrink-0">特休時間</span>
+          <span class="text-sky-300 font-medium text-right">整天事件</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 本月已選日期清單與匯出按鈕 -->
+    <section class="rounded-2xl bg-appCard border border-appBorder p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 id="selectedListTitle" class="text-sm font-bold text-white">本月已選排程</h2>
+        <button id="btnClearMonth" type="button" class="text-xs font-semibold text-rose-400 px-2.5 py-1 rounded-lg bg-rose-500/10 active:bg-rose-500/20 transition disabled:opacity-40">
+          清除本月
+        </button>
+      </div>
+
+      <!-- 已選日期清單 -->
+      <div id="selectedDatesList" class="space-y-1.5"></div>
+
+      <!-- 主要同步按鈕 -->
+      <div class="pt-1 space-y-2">
+        <button id="btnExportMonth" type="button" class="w-full py-3.5 px-4 rounded-2xl bg-amber-400 text-black font-extrabold text-sm shadow-lg shadow-amber-500/20 active:scale-[0.98] transition disabled:opacity-35 disabled:active:scale-100 flex items-center justify-center gap-2">
+          <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+          <span id="btnExportMonthText">保存並匯入 iOS 行事曆（本月 0 筆）</span>
+        </button>
+
+        <!-- 若其他月份也有已選日期，顯示全部匯出按鈕 -->
+        <button id="btnExportAll" type="button" class="hidden w-full py-2.5 px-4 rounded-xl bg-white/5 border border-appBorder text-zinc-200 font-semibold text-xs active:bg-white/10 transition">
+          匯出全部月份（共 0 筆）
+        </button>
+      </div>
+    </section>
+
+    <!-- 5. 本月國定假日明細（若有紅字才顯示） -->
+    <section id="holidayCard" class="hidden rounded-2xl bg-appCard border border-appBorder p-3.5 space-y-2">
+      <h3 id="holidayCardTitle" class="text-xs font-bold text-rose-300">本月國定假日（紅字）</h3>
+      <div id="holidayList" class="space-y-1 text-xs text-zinc-300"></div>
+    </section>
+
+    <!-- 6. 夫妻共享行事曆同步教學（可收合） -->
+    <section class="rounded-2xl bg-appCard border border-appBorder overflow-hidden">
+      <button id="btnToggleGuide" type="button" class="w-full px-4 py-3.5 flex items-center justify-between text-left active:bg-white/5 transition">
+        <div class="flex items-center gap-2 min-w-0">
+          <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span class="text-sm font-bold text-white truncate">如何同步到夫妻共享行事曆？</span>
+        </div>
+        <svg id="guideChevron" class="w-5 h-5 text-zinc-400 shrink-0 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+      </button>
+
+      <div id="guideBody" class="hidden px-4 pb-4 pt-2 border-t border-appBorder space-y-3 text-xs text-zinc-300 leading-relaxed">
+        <div class="space-y-1.5">
+          <div class="font-bold text-amber-300">匯入 iOS 夫妻共享行事曆步驟</div>
+          <ol class="list-decimal list-inside space-y-1">
+            <li>請使用 iPhone 內建的 <strong>Safari 瀏覽器</strong>開啟此網頁。</li>
+            <li>在月曆點選所有要開店的日期與特休後，按 <strong>「保存並匯入 iOS 行事曆」</strong>（或多月排完按「匯出全部月份」），並在彈出視窗按 <strong>「下載」</strong>。</li>
+            <li>點擊 Safari 網址列旁的 <strong>藍色下載箭頭（↓）</strong> → <strong>「下載項目」</strong> → 點開剛下載的 <code>.ics</code> 檔。</li>
+            <li>跳出事件清單後點下方 <strong>「全部加入」</strong>，將「行事曆」切換成你和老婆共用的 <strong>共享行事曆類別</strong>。</li>
+            <li>按下右上角 <strong>「完成」</strong>，雙方手機的內建行事曆就會立刻同步顯示！</li>
+          </ol>
+        </div>
+
+        <div class="pt-2.5 border-t border-appBorder space-y-1.5">
+          <div class="font-bold text-sky-400">加入 iPhone 主畫面當 App 用</div>
+          <ol class="list-decimal list-inside space-y-1">
+            <li>使用 <strong>Safari 瀏覽器</strong>開啟此網頁。</li>
+            <li>點擊底部中央 <strong>「分享」</strong>（方框向上箭頭）→ 選擇 <strong>「加入主畫面」</strong>。</li>
+            <li>點右上角 <strong>「新增」</strong>，之後就能直接從桌面點開使用。</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Toast 提示訊息 -->
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[90vw] max-w-sm text-center px-4 py-3 rounded-2xl bg-[#1f242d]/95 border border-amber-400/40 text-xs font-semibold text-white shadow-2xl opacity-0 pointer-events-none transition-all duration-300 leading-relaxed">
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. 常數設定：28 天固定輪班週期 & 台灣 2025–2028 國定假日（含 4+1）
+    // =========================================================================
+    const STORAGE_KEYS = {
+      SELECTED_DATES: 'shop_open_selected_dates_v1',
+      SELECTED_LEAVE_DATES: 'shop_leave_selected_dates_v1',
+      EVENT_TITLE: 'shop_open_event_title_v1',
+      LEAVE_TITLE: 'shop_leave_event_title_v1',
+    };
+
+    const MS_PER_DAY = 86400000;
+    const ANCHOR_UTC_MS = Date.UTC(2026, 11, 14); // 2026-12-14 (Index 0, C班早班第1天)
+    const C_SHIFT_CYCLE_28 = [
+      'D', 'D', 'O', 'O', 'D', 'D', 'D',
+      'O', 'O', 'D', 'D', 'O', 'O', 'O',
+      'N', 'N', 'O', 'O', 'N', 'N', 'N',
+      'O', 'O', 'N', 'N', 'O', 'O', 'O',
+    ];
+
+    const WEEKDAY_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
+
+    const TW_HOLIDAYS = {
+      '2025-01-01': '元旦',
+      '2025-01-27': '小年夜',
+      '2025-01-28': '除夕',
+      '2025-01-29': '春節初一',
+      '2025-01-30': '春節初二',
+      '2025-01-31': '春節初三',
+      '2025-02-28': '和平紀念日',
+      '2025-04-04': '兒童節/清明節',
+      '2025-05-01': '勞動節',
+      '2025-05-31': '端午節',
+      '2025-09-28': '教師節',
+      '2025-10-06': '中秋節',
+      '2025-10-10': '國慶日',
+      '2025-10-25': '光復節',
+      '2025-12-25': '行憲紀念日',
+      '2026-01-01': '元旦',
+      '2026-02-15': '小年夜',
+      '2026-02-16': '除夕',
+      '2026-02-17': '春節初一',
+      '2026-02-18': '春節初二',
+      '2026-02-19': '春節初三',
+      '2026-02-28': '和平紀念日',
+      '2026-04-04': '兒童節',
+      '2026-04-05': '清明節',
+      '2026-05-01': '勞動節',
+      '2026-06-19': '端午節',
+      '2026-09-25': '中秋節',
+      '2026-09-28': '教師節',
+      '2026-10-10': '國慶日',
+      '2026-10-25': '光復節',
+      '2026-12-25': '行憲紀念日',
+      '2027-01-01': '元旦',
+      '2027-02-04': '小年夜',
+      '2027-02-05': '除夕',
+      '2027-02-06': '春節初一',
+      '2027-02-07': '春節初二',
+      '2027-02-08': '春節初三',
+      '2027-02-28': '和平紀念日',
+      '2027-04-04': '兒童節',
+      '2027-04-05': '清明節',
+      '2027-05-01': '勞動節',
+      '2027-06-09': '端午節',
+      '2027-09-15': '中秋節',
+      '2027-09-28': '教師節',
+      '2027-10-10': '國慶日',
+      '2027-10-25': '光復節',
+      '2027-12-25': '行憲紀念日',
+      '2028-01-01': '元旦',
+      '2028-01-24': '小年夜',
+      '2028-01-25': '除夕',
+      '2028-01-26': '春節初一',
+      '2028-01-27': '春節初二',
+      '2028-01-28': '春節初三',
+      '2028-02-28': '和平紀念日',
+      '2028-04-04': '兒童節/清明節',
+      '2028-05-01': '勞動節',
+      '2028-05-28': '端午節',
+      '2028-09-28': '教師節',
+      '2028-10-03': '中秋節',
+      '2028-10-10': '國慶日',
+      '2028-10-25': '光復節',
+      '2028-12-25': '行憲紀念日',
+    };
+
+    const FIXED_SOLAR_HOLIDAYS = {
+      '01-01': '元旦',
+      '02-28': '和平紀念日',
+      '04-04': '兒童節',
+      '04-05': '清明節',
+      '05-01': '勞動節',
+      '09-28': '教師節',
+      '10-10': '國慶日',
+      '10-25': '光復節',
+      '12-25': '行憲紀念日',
+    };
+
+    const SHORT_HOLIDAY_MAP = {
+      '和平紀念日': '228',
+      '兒童節/清明節': '清明',
+      '兒童節': '兒童',
+      '清明節': '清明',
+      '勞動節': '勞動',
+      '端午節': '端午',
+      '中秋節': '中秋',
+      '教師節': '教師',
+      '國慶日': '國慶',
+      '光復節': '光復',
+      '行憲紀念日': '行憲',
+      '春節初一': '初一',
+      '春節初二': '初二',
+      '春節初三': '初三',
+    };
+
+    // =========================================================================
+    // 2. 狀態管理與 LocalStorage 讀寫
+    // =========================================================================
+    const nowDate = new Date();
+    const state = {
+      year: nowDate.getFullYear(),
+      month: nowDate.getMonth() + 1, // 1–12
+      activeMode: 'open', // 'open' | 'leave'
+      selectedDates: loadDateSet(STORAGE_KEYS.SELECTED_DATES), // 開店日 Set of 'YYYY-MM-DD'
+      selectedLeaveDates: loadDateSet(STORAGE_KEYS.SELECTED_LEAVE_DATES), // 特休日 Set of 'YYYY-MM-DD'
+      eventTitle: loadTextSetting(STORAGE_KEYS.EVENT_TITLE, '開店'),
+      leaveTitle: loadTextSetting(STORAGE_KEYS.LEAVE_TITLE, '特休'),
+      guideOpen: false,
+    };
+
+    function loadDateSet(storageKey) {
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (!raw) return new Set();
+        const arr = JSON.parse(raw);
+        if (!Array.isArray(arr)) return new Set();
+        return new Set(arr.filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s))));
+      } catch (err) {
+        return new Set();
+      }
+    }
+
+    function saveDateSet(storageKey, setObj) {
+      try {
+        const sorted = Array.from(setObj).sort();
+        localStorage.setItem(storageKey, JSON.stringify(sorted));
+      } catch (err) {
+        // 忽略無痕模式儲存限制
+      }
+    }
+
+    function loadTextSetting(storageKey, fallback) {
+      try {
+        const val = localStorage.getItem(storageKey);
+        return val !== null ? val : fallback;
+      } catch (err) {
+        return fallback;
+      }
+    }
+
+    function saveTextSetting(storageKey, val) {
+      try {
+        localStorage.setItem(storageKey, val);
+      } catch (err) {
+        // 忽略無痕模式儲存限制
+      }
+    }
+
+    // =========================================================================
+    // 3. 班表、國定假日與營業時間推算工具
+    // =========================================================================
+    function pad2(n) {
+      return String(n).padStart(2, '0');
+    }
+
+    function formatDateKey(year, month, day) {
+      return `${year}-${pad2(month)}-${pad2(day)}`;
+    }
+
+    function parseDateKey(key) {
+      const [y, m, d] = key.split('-').map((v) => parseInt(v, 10));
+      return { year: y, month: m, day: d };
+    }
+
+    function getCShift(year, month, day) {
+      const diff = Math.round((Date.UTC(year, month - 1, day) - ANCHOR_UTC_MS) / MS_PER_DAY);
+      const idx = ((diff % 28) + 28) % 28;
+      return C_SHIFT_CYCLE_28[idx];
+    }
+
+    function getShiftMeta(shiftCode) {
+      if (shiftCode === 'D') {
+        return { short: '早', full: '早班', badgeClass: 'bg-emerald-500/20 text-emerald-400' };
+      }
+      if (shiftCode === 'N') {
+        return { short: '夜', full: '夜班', badgeClass: 'bg-purple-500/20 text-purple-400' };
+      }
+      return { short: '休', full: '休假', badgeClass: 'bg-zinc-700/40 text-zinc-400' };
+    }
+
+    function getHolidayName(year, month, day) {
+      const fullKey = formatDateKey(year, month, day);
+      if (Object.prototype.hasOwnProperty.call(TW_HOLIDAYS, fullKey)) {
+        return TW_HOLIDAYS[fullKey];
+      }
+      if (year > 2028) {
+        return FIXED_SOLAR_HOLIDAYS[`${pad2(month)}-${pad2(day)}`] || '';
+      }
+      return '';
+    }
+
+    function getShortHolidayName(fullName) {
+      if (!fullName) return '';
+      return SHORT_HOLIDAY_MAP[fullName] || fullName;
+    }
+
+    // 週日 13:00–18:00；週一～六 13:00–19:00
+    function getOpenHours(year, month, day) {
+      const wd = new Date(year, month - 1, day).getDay();
+      const isSunday = wd === 0;
+      return {
+        weekdayIndex: wd,
+        weekdayLabel: WEEKDAY_NAMES[wd],
+        startHour: 13,
+        endHour: isSunday ? 18 : 19,
+        label: isSunday ? '13:00–18:00' : '13:00–19:00',
+      };
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      el.classList.add('opacity-100');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0');
+      }, 2800);
+    }
+
+    // =========================================================================
+    // 4. iOS 行事曆 (.ics) 產生與下載邏輯
+    // =========================================================================
+    function escapeICS(str) {
+      return String(str || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/;/g, '\\;')
+        .replace(/,/g, '\\,')
+        .replace(/\r?\n/g, '\\n');
+    }
+
+    function getUTCStamp() {
+      const d = new Date();
+      return (
+        d.getUTCFullYear() +
+        pad2(d.getUTCMonth() + 1) +
+        pad2(d.getUTCDate()) +
+        'T' +
+        pad2(d.getUTCHours()) +
+        pad2(d.getUTCMinutes()) +
+        pad2(d.getUTCSeconds()) +
+        'Z'
+      );
+    }
+
+    function getNextDateCompact(year, month, day) {
+      const next = new Date(Date.UTC(year, month - 1, day + 1));
+      return (
+        next.getUTCFullYear() +
+        pad2(next.getUTCMonth() + 1) +
+        pad2(next.getUTCDate())
+      );
+    }
+
+    function buildICSContent(openDateKeys, leaveDateKeys) {
+      const openSummary = escapeICS((state.eventTitle || '').trim() || '開店');
+      const leaveSummary = escapeICS((state.leaveTitle || '').trim() || '特休');
+      const dtstamp = getUTCStamp();
+
+      const lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Shop Open Schedule//TW//ZH',
+        'CALSCALE:GREGORIAN',
+        'METHOD:PUBLISH',
+        'X-WR-TIMEZONE:Asia/Taipei',
+        'BEGIN:VTIMEZONE',
+        'TZID:Asia/Taipei',
+        'BEGIN:STANDARD',
+        'TZOFFSETFROM:+0800',
+        'TZOFFSETTO:+0800',
+        'TZNAME:CST',
+        'DTSTART:19700101T000000',
+        'END:STANDARD',
+        'END:VTIMEZONE',
+      ];
+
+      // 開店事件（含時間區段）
+      openDateKeys.forEach((key) => {
+        const { year, month, day } = parseDateKey(key);
+        const hours = getOpenHours(year, month, day);
+        const compact = `${year}${pad2(month)}${pad2(day)}`;
+        lines.push(
+          'BEGIN:VEVENT',
+          `UID:shop-open-${compact}@shop-schedule.local`,
+          `DTSTAMP:${dtstamp}`,
+          `DTSTART;TZID=Asia/Taipei:${compact}T${pad2(hours.startHour)}0000`,
+          `DTEND;TZID=Asia/Taipei:${compact}T${pad2(hours.endHour)}0000`,
+          `SUMMARY:${openSummary}`,
+          `DESCRIPTION:營業時間 ${hours.label}`,
+          'END:VEVENT'
+        );
+      });
+
+      // 特休事件（整天）
+      leaveDateKeys.forEach((key) => {
+        const { year, month, day } = parseDateKey(key);
+        const compact = `${year}${pad2(month)}${pad2(day)}`;
+        const nextCompact = getNextDateCompact(year, month, day);
+        lines.push(
+          'BEGIN:VEVENT',
+          `UID:shop-leave-${compact}@shop-schedule.local`,
+          `DTSTAMP:${dtstamp}`,
+          `DTSTART;VALUE=DATE:${compact}`,
+          `DTEND;VALUE=DATE:${nextCompact}`,
+          `SUMMARY:${leaveSummary}`,
+          'END:VEVENT'
+        );
+      });
+
+      lines.push('END:VCALENDAR', '');
+      return lines.join('\r\n');
+    }
+
+    function downloadICS(openDateKeys, leaveDateKeys, filename) {
+      const total = openDateKeys.length + leaveDateKeys.length;
+      if (total === 0) {
+        showToast('請先點選至少一個開店日或特休日期');
+        return;
+      }
+
+      try {
+        const content = buildICSContent(openDateKeys, leaveDateKeys);
+        const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        showToast(`已產生 ${total} 筆行事曆！請點 Safari 網址旁「↓」下載項目開啟並點「全部加入」`);
+      } catch (err) {
+        console.error('匯出 ICS 失敗:', err);
+        showToast('匯出失敗，請確認使用 Safari 瀏覽器開啟');
+      }
+    }
+
+    // =========================================================================
+    // 5. 畫面渲染函式
+    // =========================================================================
+    function getMonthPrefix(year, month) {
+      return `${year}-${pad2(month)}-`;
+    }
+
+    function getMonthSelectedKeys(setObj, year, month) {
+      const prefix = getMonthPrefix(year, month);
+      return Array.from(setObj).filter((k) => k.startsWith(prefix)).sort();
+    }
+
+    function renderModeUI() {
+      const btnOpen = document.getElementById('btnModeOpen');
+      const btnLeave = document.getElementById('btnModeLeave');
+      const hintEl = document.getElementById('calendarHintText');
+      const cardOpen = document.getElementById('cardStatOpen');
+      const cardLeave = document.getElementById('cardStatLeave');
+
+      if (state.activeMode === 'open') {
+        btnOpen.className = 'py-2 rounded-lg text-xs font-bold transition bg-amber-400 text-black shadow';
+        btnLeave.className = 'py-2 rounded-lg text-xs font-bold transition text-zinc-400 active:bg-white/5';
+        hintEl.textContent = '點擊日期即可多選「開店日」';
+        cardOpen.classList.add('ring-2', 'ring-amber-400/60');
+        cardLeave.classList.remove('ring-2', 'ring-sky-400/60');
+      } else {
+        btnOpen.className = 'py-2 rounded-lg text-xs font-bold transition text-zinc-400 active:bg-white/5';
+        btnLeave.className = 'py-2 rounded-lg text-xs font-bold transition bg-sky-400 text-black shadow';
+        hintEl.textContent = '點擊早班或夜班日期多選「特休」（休假日不可選）';
+        cardOpen.classList.remove('ring-2', 'ring-amber-400/60');
+        cardLeave.classList.add('ring-2', 'ring-sky-400/60');
+      }
+    }
+
+    function renderCalendar() {
+      const { year, month } = state;
+      document.getElementById('headerMonthText').textContent = `${year}年${month}月`;
+
+      const isCurrentMonth = year === nowDate.getFullYear() && month === nowDate.getMonth() + 1;
+      document.getElementById('btnToday').classList.toggle('hidden', isCurrentMonth);
+
+      const daysInMonth = new Date(year, month, 0).getDate();
+      // 週一為開頭（0=一 ... 5=六, 6=日）
+      const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+      const todayKey = formatDateKey(nowDate.getFullYear(), nowDate.getMonth() + 1, nowDate.getDate());
+
+      const monthOpenKeys = getMonthSelectedKeys(state.selectedDates, year, month);
+      const monthLeaveKeys = getMonthSelectedKeys(state.selectedLeaveDates, year, month);
+
+      document.getElementById('statOpen').textContent = `${monthOpenKeys.length} 天`;
+      document.getElementById('statLeave').textContent = `${monthLeaveKeys.length} 天`;
+
+      const monthHolidays = [];
+      const cells = [];
+
+      for (let i = 0; i < firstWeekday; i++) {
+        cells.push('<div class="h-16"></div>');
+      }
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const key = formatDateKey(year, month, day);
+        const shift = getCShift(year, month, day);
+        const shiftMeta = getShiftMeta(shift);
+        const holidayName = getHolidayName(year, month, day);
+        const shortHoliday = getShortHolidayName(holidayName);
+        const isHoliday = Boolean(holidayName);
+        const isOpen = state.selectedDates.has(key);
+        const isLeave = state.selectedLeaveDates.has(key);
+        const isToday = key === todayKey;
+        const isLeaveDisabled = state.activeMode === 'leave' && shift === 'O';
+
+        if (isHoliday) {
+          monthHolidays.push({ day, name: holidayName, shiftMeta });
+        }
+
+        let cellStyle = 'bg-[#0b0d10]/70 border-appBorder';
+        if (isLeaveDisabled) {
+          cellStyle = 'bg-[#0b0d10]/35 border-appBorder/40 opacity-35 cursor-not-allowed';
+        } else if (isOpen && isLeave) {
+          cellStyle = 'bg-gradient-to-br from-amber-500/20 to-sky-500/20 border-amber-400/80 ring-1 ring-sky-400/60';
+        } else if (isOpen) {
+          cellStyle = 'bg-amber-500/15 border-amber-400 ring-1 ring-amber-400/50';
+        } else if (isLeave) {
+          cellStyle = 'bg-sky-500/15 border-sky-400 ring-1 ring-sky-400/50';
+        } else if (isToday) {
+          cellStyle = 'bg-white/10 border-white/40';
+        }
+
+        const wd = new Date(year, month - 1, day).getDay();
+        let dayNumColor = 'text-zinc-200';
+        if (isLeaveDisabled) {
+          dayNumColor = 'text-zinc-500';
+        } else if (isHoliday || wd === 0) {
+          dayNumColor = 'text-[#f87171]';
+        } else if (wd === 6) {
+          dayNumColor = 'text-[#60a5fa]';
+        }
+
+        const cornerTags = [];
+        if (isLeave) {
+          cornerTags.push('<span class="px-1 py-[1px] rounded text-[8px] font-black leading-none bg-sky-400 text-black">特</span>');
+        }
+        if (isOpen) {
+          cornerTags.push('<span class="px-1 py-[1px] rounded text-[8px] font-black leading-none bg-amber-400 text-black">開</span>');
+        }
+        if (isHoliday && !isOpen && !isLeave) {
+          cornerTags.push('<span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>');
+        }
+
+        const cornerBadgesHtml = cornerTags.length > 0
+          ? `<span class="absolute top-1 right-1 flex items-center gap-0.5">${cornerTags.join('')}</span>`
+          : '';
+
+        const shortHolidayHtml = shortHoliday
+          ? `<span class="text-[9px] font-semibold leading-none truncate max-w-full ${isLeaveDisabled ? 'text-rose-400/50' : 'text-rose-300'}">${shortHoliday}</span>`
+          : '';
+
+        const disabledAttr = isLeaveDisabled ? 'disabled' : '';
+        const interactClass = isLeaveDisabled ? '' : 'active:scale-95';
+
+        cells.push(`
+          <button type="button" data-date="${key}" ${disabledAttr} class="relative h-16 rounded-xl border ${cellStyle} flex flex-col items-center justify-between py-1.5 px-0.5 ${interactClass} transition">
+            ${cornerBadgesHtml}
+            <span class="text-xs font-bold tabular-nums leading-none ${dayNumColor}">${day}</span>
+            ${shortHolidayHtml}
+            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md leading-none ${shiftMeta.badgeClass}">${shiftMeta.short}</span>
+          </button>
+        `);
+      }
+
+      document.getElementById('calendarGrid').innerHTML = cells.join('');
+
+      // 渲染國定假日明細
+      const holidayCard = document.getElementById('holidayCard');
+      if (monthHolidays.length > 0) {
+        document.getElementById('holidayCardTitle').textContent = `${month}月國定假日（紅字）`;
+        document.getElementById('holidayList').innerHTML = monthHolidays
+          .map((h) => `
+            <div class="flex items-center justify-between py-1 border-b border-white/5 last:border-0">
+              <span>${month}/${h.day} ${h.name}</span>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md ${h.shiftMeta.badgeClass}">${h.shiftMeta.full}</span>
+            </div>
+          `)
+          .join('');
+        holidayCard.classList.remove('hidden');
+      } else {
+        holidayCard.classList.add('hidden');
+      }
+
+      renderSelectedList(monthOpenKeys, monthLeaveKeys);
+    }
+
+    function renderSelectedList(monthOpenKeys, monthLeaveKeys) {
+      const { month } = state;
+      const listEl = document.getElementById('selectedDatesList');
+      const monthTotal = monthOpenKeys.length + monthLeaveKeys.length;
+      const allOpenKeys = Array.from(state.selectedDates).sort();
+      const allLeaveKeys = Array.from(state.selectedLeaveDates).sort();
+      const allTotal = allOpenKeys.length + allLeaveKeys.length;
+
+      document.getElementById('selectedListTitle').textContent = `${month}月已選排程（${monthTotal} 筆）`;
+      document.getElementById('btnClearMonth').disabled = monthTotal === 0;
+
+      const btnExportMonth = document.getElementById('btnExportMonth');
+      btnExportMonth.disabled = monthTotal === 0;
+      document.getElementById('btnExportMonthText').textContent = `保存並匯入 iOS 行事曆（本月 ${monthTotal} 筆）`;
+
+      const btnExportAll = document.getElementById('btnExportAll');
+      if (allTotal > monthTotal) {
+        btnExportAll.classList.remove('hidden');
+        btnExportAll.textContent = `匯出全部月份（共 ${allTotal} 筆：開店 ${allOpenKeys.length} / 特休 ${allLeaveKeys.length}）`;
+      } else {
+        btnExportAll.classList.add('hidden');
+      }
+
+      if (monthTotal === 0) {
+        listEl.innerHTML = '<div class="text-center text-xs text-zinc-500 py-4 bg-[#0b0d10]/60 rounded-xl border border-appBorder">點擊上方月曆即可加入開店日或特休</div>';
+        return;
+      }
+
+      // 合併並依日期排序顯示
+      const entries = [
+        ...monthOpenKeys.map((key) => ({ key, type: 'open' })),
+        ...monthLeaveKeys.map((key) => ({ key, type: 'leave' })),
+      ].sort((a, b) => {
+        if (a.key !== b.key) return a.key.localeCompare(b.key);
+        return a.type === 'leave' ? -1 : 1;
+      });
+
+      listEl.innerHTML = entries
+        .map((item) => {
+          const { year, month: m, day } = parseDateKey(item.key);
+          const hours = getOpenHours(year, m, day);
+          const shiftMeta = getShiftMeta(getCShift(year, m, day));
+
+          if (item.type === 'open') {
+            return `
+              <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0b0d10]/80 border border-amber-400/25">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-400 text-black shrink-0">開</span>
+                  <span class="text-xs font-bold text-white tabular-nums shrink-0">${m}/${pad2(day)} (${hours.weekdayLabel})</span>
+                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded ${shiftMeta.badgeClass} shrink-0">${shiftMeta.short}</span>
+                  <span class="text-[11px] text-amber-300 font-semibold tabular-nums truncate">${hours.label}</span>
+                </div>
+                <button type="button" data-remove-type="open" data-remove-date="${item.key}" aria-label="移除開店日" class="w-7 h-7 rounded-lg bg-white/5 text-zinc-400 active:bg-rose-500/20 active:text-rose-400 flex items-center justify-center shrink-0 transition">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+              </div>
+            `;
+          }
+
+          return `
+            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0b0d10]/80 border border-sky-400/25">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-sky-400 text-black shrink-0">特</span>
+                <span class="text-xs font-bold text-white tabular-nums shrink-0">${m}/${pad2(day)} (${hours.weekdayLabel})</span>
+                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded ${shiftMeta.badgeClass} shrink-0">${shiftMeta.short}</span>
+                <span class="text-[11px] text-sky-300 font-semibold truncate">整天</span>
+              </div>
+              <button type="button" data-remove-type="leave" data-remove-date="${item.key}" aria-label="移除特休" class="w-7 h-7 rounded-lg bg-white/5 text-zinc-400 active:bg-rose-500/20 active:text-rose-400 flex items-center justify-center shrink-0 transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+              </button>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    function renderAll() {
+      renderModeUI();
+      renderCalendar();
+    }
+
+    // =========================================================================
+    // 6. 事件綁定與啟動
+    // =========================================================================
+    function shiftMonth(delta) {
+      const d = new Date(state.year, state.month - 1 + delta, 1);
+      state.year = d.getFullYear();
+      state.month = d.getMonth() + 1;
+      renderAll();
+    }
+
+    function setMode(mode) {
+      state.activeMode = mode === 'leave' ? 'leave' : 'open';
+      renderAll();
+    }
+
+    function bindEvents() {
+      document.getElementById('btnPrevMonth').addEventListener('click', () => shiftMonth(-1));
+      document.getElementById('btnNextMonth').addEventListener('click', () => shiftMonth(1));
+      document.getElementById('btnToday').addEventListener('click', () => {
+        state.year = nowDate.getFullYear();
+        state.month = nowDate.getMonth() + 1;
+        renderAll();
+      });
+
+      // 模式切換按鈕與上方統計卡片
+      document.getElementById('btnModeOpen').addEventListener('click', () => setMode('open'));
+      document.getElementById('btnModeLeave').addEventListener('click', () => setMode('leave'));
+      document.getElementById('cardStatOpen').addEventListener('click', () => setMode('open'));
+      document.getElementById('cardStatLeave').addEventListener('click', () => setMode('leave'));
+
+      // 點擊月曆格子切換開店日或特休
+      document.getElementById('calendarGrid').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-date]');
+        if (!btn || btn.disabled) return;
+        const key = btn.dataset.date;
+        if (!key) return;
+
+        if (state.activeMode === 'open') {
+          if (state.selectedDates.has(key)) {
+            state.selectedDates.delete(key);
+          } else {
+            state.selectedDates.add(key);
+          }
+          saveDateSet(STORAGE_KEYS.SELECTED_DATES, state.selectedDates);
+        } else {
+          const { year, month, day } = parseDateKey(key);
+          if (getCShift(year, month, day) === 'O') return;
+          if (state.selectedLeaveDates.has(key)) {
+            state.selectedLeaveDates.delete(key);
+          } else {
+            state.selectedLeaveDates.add(key);
+          }
+          saveDateSet(STORAGE_KEYS.SELECTED_LEAVE_DATES, state.selectedLeaveDates);
+        }
+        renderCalendar();
+      });
+
+      // 自訂事件標題
+      const openTitleInput = document.getElementById('eventTitleInput');
+      openTitleInput.value = state.eventTitle;
+      openTitleInput.addEventListener('input', (e) => {
+        state.eventTitle = e.target.value;
+        saveTextSetting(STORAGE_KEYS.EVENT_TITLE, state.eventTitle);
+      });
+
+      const leaveTitleInput = document.getElementById('leaveTitleInput');
+      leaveTitleInput.value = state.leaveTitle;
+      leaveTitleInput.addEventListener('input', (e) => {
+        state.leaveTitle = e.target.value;
+        saveTextSetting(STORAGE_KEYS.LEAVE_TITLE, state.leaveTitle);
+      });
+
+      // 從已選清單單筆移除
+      document.getElementById('selectedDatesList').addEventListener('click', (e) => {
+        const delBtn = e.target.closest('button[data-remove-date]');
+        if (!delBtn) return;
+        const key = delBtn.dataset.removeDate;
+        const type = delBtn.dataset.removeType;
+        if (type === 'leave') {
+          state.selectedLeaveDates.delete(key);
+          saveDateSet(STORAGE_KEYS.SELECTED_LEAVE_DATES, state.selectedLeaveDates);
+        } else {
+          state.selectedDates.delete(key);
+          saveDateSet(STORAGE_KEYS.SELECTED_DATES, state.selectedDates);
+        }
+        renderCalendar();
+      });
+
+      // 清除本月所有已選
+      document.getElementById('btnClearMonth').addEventListener('click', () => {
+        const prefix = getMonthPrefix(state.year, state.month);
+        Array.from(state.selectedDates).forEach((k) => {
+          if (k.startsWith(prefix)) state.selectedDates.delete(k);
+        });
+        Array.from(state.selectedLeaveDates).forEach((k) => {
+          if (k.startsWith(prefix)) state.selectedLeaveDates.delete(k);
+        });
+        saveDateSet(STORAGE_KEYS.SELECTED_DATES, state.selectedDates);
+        saveDateSet(STORAGE_KEYS.SELECTED_LEAVE_DATES, state.selectedLeaveDates);
+        renderCalendar();
+        showToast(`已清除 ${state.month} 月所有排程`);
+      });
+
+      // 匯出本月 .ics
+      document.getElementById('btnExportMonth').addEventListener('click', () => {
+        const openKeys = getMonthSelectedKeys(state.selectedDates, state.year, state.month);
+        const leaveKeys = getMonthSelectedKeys(state.selectedLeaveDates, state.year, state.month);
+        const filename = `shop-schedule-${state.year}-${pad2(state.month)}.ics`;
+        downloadICS(openKeys, leaveKeys, filename);
+      });
+
+      // 匯出全部月份 .ics
+      document.getElementById('btnExportAll').addEventListener('click', () => {
+        const openKeys = Array.from(state.selectedDates).sort();
+        const leaveKeys = Array.from(state.selectedLeaveDates).sort();
+        downloadICS(openKeys, leaveKeys, 'shop-schedule-all.ics');
+      });
+
+      // 折疊教學卡片
+      document.getElementById('btnToggleGuide').addEventListener('click', () => {
+        state.guideOpen = !state.guideOpen;
+        document.getElementById('guideBody').classList.toggle('hidden', !state.guideOpen);
+        document.getElementById('guideChevron').classList.toggle('rotate-180', state.guideOpen);
+      });
+    }
+
+    function initApp() {
+      try {
+        bindEvents();
+        renderAll();
+      } catch (err) {
+        console.error('開店排班初始化失敗:', err);
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initApp);
+    } else {
+      initApp();
+    }
+  </script>
+</body>
+</html>
