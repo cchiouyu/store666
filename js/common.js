@@ -55,6 +55,23 @@
     return shiftCodeByUTC(Date.UTC(year, month - 1, day));
   }
 
+  /**
+   * 各班相對 C 班的週期位移（天）：A 班 = C 班晚 7 天、B 班 = C 班早 7 天。
+   * 以 2026-12-16（C 班休）A 班夜班、B 班早班校正。C 班休假日 A/B 必定一早一夜。
+   */
+  const TEAM_OFFSET = { C: 0, A: 21, B: 7 };
+
+  /** 某班在某日的班別：'D' | 'N' | 'O' */
+  function teamShiftCode(team, year, month, day) {
+    const offset = TEAM_OFFSET[team] || 0;
+    return shiftCodeByUTC(Date.UTC(year, month - 1, day) + offset * MS_PER_DAY);
+  }
+
+  /** 某班在某日的班別：'早' | '夜' | '休' */
+  function teamShiftZh(team, year, month, day) {
+    return SHIFT_ZH[teamShiftCode(team, year, month, day)];
+  }
+
   /** 回傳 '早' | '夜' | '休' */
   function shiftZhByUTC(utcMs) {
     return SHIFT_ZH[shiftCodeByUTC(utcMs)];
@@ -206,6 +223,8 @@
     shiftCodeByUTC,
     shiftZh,
     shiftZhByUTC,
+    teamShiftCode,
+    teamShiftZh,
     showToast,
     copyText,
     buildICS,

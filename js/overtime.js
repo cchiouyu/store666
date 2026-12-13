@@ -286,6 +286,7 @@
         const wd = new Date(year, month - 1, day).getDay();
         const weekday = WEEKDAY_NAMES[wd];
         const team = state.weekdayMap[wd] || 'A';
+        const otShift = Common.teamShiftZh(team, year, month, day); // 支援班當天是早班或夜班
         const needCount = typeof state.leaveCounts[dateKey] === 'number' ? state.leaveCounts[dateKey] : 0;
         const requiredOT = getRequiredOT(needCount);
 
@@ -337,7 +338,7 @@
             assigned.push(candidate);
             assignedOTByStaff[candidate].add(dateKey);
             stats[candidate].count += 1;
-            stats[candidate].dates.push(`${month}/${day}(${team})`);
+            stats[candidate].dates.push(`${month}/${day}(${otShift}班)`);
           }
         }
 
@@ -346,6 +347,7 @@
           day,
           weekday,
           team,
+          otShift,
           requiredOT,
           assigned,
           passed,
@@ -659,9 +661,9 @@
         qDatesEl.innerHTML = '<span class="text-xs text-zinc-400">本月目前無輪到加班</span>';
       } else {
         qDatesEl.innerHTML = qStats.dates.map((dStr) => {
-          const isA = dStr.includes('(A)');
-          const cls = isA
-            ? 'bg-sky-500/20 text-sky-200 border-sky-400/40'
+          const isDay = dStr.includes('(早班)');
+          const cls = isDay
+            ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
             : 'bg-purple-500/20 text-purple-200 border-purple-400/40';
           return `<span class="text-xs font-bold px-2.5 py-1 rounded-lg border tabular-nums ${cls}">${dStr}</span>`;
         }).join('');
@@ -708,7 +710,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <span class="text-sm font-bold text-white tabular-nums">${res.month}/${pad2(d.day)} (${d.weekday})</span>
-                <span class="text-[11px] font-bold px-1.5 py-0.5 rounded border ${teamCls}">${d.team}班</span>
+                <span class="text-[11px] font-bold px-1.5 py-0.5 rounded border ${teamCls}">${d.team}班・${d.otShift || ''}</span>
                 <span class="text-[11px] text-zinc-400 tabular-nums">需求 ${d.requiredOT} 人</span>
               </div>
               <div class="flex flex-wrap items-center gap-1.5">
@@ -761,7 +763,7 @@
         const passStr = d.passed.length > 0
           ? ` [${d.passed.map((p) => `${p.name}-${p.reason}Pass`).join('、')}]`
           : '';
-        lines.push(`${res.month}/${pad2(d.day)}(${d.weekday}) ${d.team}班：${names}${shortStr}${passStr}`);
+        lines.push(`${res.month}/${pad2(d.day)}(${d.weekday}) ${d.team}班${d.otShift ? `(${d.otShift})` : ''}：${names}${shortStr}${passStr}`);
       });
 
       lines.push('----------------');
@@ -908,7 +910,7 @@
     // =========================================================================
     // 7. 對外介面：給開店排班分頁匯出秋宇加班到 iOS 行事曆
     // =========================================================================
-    /** 回傳秋宇所有已排加班 [{ dateKey, team }]，依日期排序 */
+    /** 回傳秋宇所有已排加班 [{ dateKey, team, shift: '早' | '夜' }]，依日期排序 */
     function getFocusOvertimeDays() {
       recomputeAll();
       const out = [];
@@ -917,7 +919,7 @@
         if (!res || !Array.isArray(res.days)) return;
         res.days.forEach((d) => {
           if (Array.isArray(d.assigned) && d.assigned.includes(FOCUS_PERSON)) {
-            out.push({ dateKey: d.dateKey, team: d.team });
+            out.push({ dateKey: d.dateKey, team: d.team, shift: d.otShift || Common.teamShiftZh(d.team, res.year, res.month, d.day) });
           }
         });
       });

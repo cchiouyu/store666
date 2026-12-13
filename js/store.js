@@ -204,9 +204,9 @@
     // 秋宇加班（來自預排加班分頁）
     // =========================================================================
     function getOTMap() {
-      const map = new Map(); // dateKey -> team
+      const map = new Map(); // dateKey -> { team, shift }
       if (window.Overtime) {
-        Overtime.getFocusOvertimeDays().forEach((d) => map.set(d.dateKey, d.team));
+        Overtime.getFocusOvertimeDays().forEach((d) => map.set(d.dateKey, { team: d.team, shift: d.shift }));
       }
       return map;
     }
@@ -242,13 +242,13 @@
         });
       });
 
-      otEntries.forEach(([key, team]) => {
+      otEntries.forEach(([key, { team, shift }]) => {
         events.push({
           uid: `shop-ot-${key.replace(/-/g, '')}@shop-schedule.local`,
           dateKey: key,
           allDay: true,
-          summary: `${otSummary}（${team}班）`,
-          description: `預排加班：支援 ${team} 班`,
+          summary: `${otSummary}（${shift}班）`,
+          description: `預排加班：支援 ${team} 班${shift}班`,
         });
       });
 
@@ -451,7 +451,7 @@
       const entries = [
         ...monthOpenKeys.map((key) => ({ key, type: 'open' })),
         ...monthLeaveKeys.map((key) => ({ key, type: 'leave' })),
-        ...monthOTEntries.map(([key, team]) => ({ key, type: 'ot', team })),
+        ...monthOTEntries.map(([key, ot]) => ({ key, type: 'ot', shift: ot.shift })),
       ].sort((a, b) => (a.key !== b.key ? a.key.localeCompare(b.key) : typeOrder[a.type] - typeOrder[b.type]));
 
       const removeBtn = (type, key, label) => `
@@ -494,7 +494,7 @@
               <div class="flex items-center gap-2 min-w-0">
                 <span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-orange-400 text-black shrink-0">加</span>
                 ${dateHtml}
-                <span class="text-[11px] text-orange-300 font-semibold truncate">${item.team}班・整天</span>
+                <span class="text-[11px] text-orange-300 font-semibold truncate">${item.shift}班・整天</span>
               </div>
               <span class="text-[10px] text-zinc-500 shrink-0 pr-1">預排加班</span>
             </div>`;
