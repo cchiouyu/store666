@@ -414,7 +414,8 @@
       const allMonthsSet = new Set([...allOpenKeys, ...allLeaveKeys, ...allOTEntries.map((e) => e[0])].map((k) => k.slice(0, 7)));
 
       document.getElementById('selectedListTitle').textContent = `${month}月已選排程（${monthTotal} 筆）`;
-      document.getElementById('btnClearMonth').disabled = monthOpenKeys.length + monthLeaveKeys.length === 0;
+      // 只要清單有東西就可以按；只剩加班時按下會說明加班要到哪裡調整（不再整顆變灰沒反應）
+      document.getElementById('btnClearMonth').disabled = monthTotal === 0;
       document.getElementById('includeOTToggle').checked = state.includeOT;
       document.getElementById('includeOTCount').textContent = `全部 ${otMap.size} 天`;
 
@@ -578,6 +579,11 @@
 
       document.getElementById('btnClearMonth').addEventListener('click', () => {
         const prefix = getMonthPrefix(App.year, App.month);
+        const hasOwn = [...state.selectedDates, ...state.selectedLeaveDates].some((k) => k.startsWith(prefix));
+        if (!hasOwn) {
+          Common.showToast('本月只有秋宇加班：加班是「預排加班」算出來的，請到該分頁調整；不想匯入可取消下方「一起匯入秋宇預排加班」');
+          return;
+        }
         Array.from(state.selectedDates).forEach((k) => { if (k.startsWith(prefix)) state.selectedDates.delete(k); });
         Array.from(state.selectedLeaveDates).forEach((k) => { if (k.startsWith(prefix)) state.selectedLeaveDates.delete(k); });
         saveDateSet(STORAGE_KEYS.SELECTED_DATES, state.selectedDates);
