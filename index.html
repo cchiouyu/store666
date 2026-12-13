@@ -48,6 +48,8 @@
     *, *::before, *::after {
       -webkit-tap-highlight-color: transparent;
       box-sizing: border-box;
+      /* 關閉 iOS 點兩下放大（連點月曆格子時不會再縮放畫面） */
+      touch-action: manipulation;
     }
     html, body {
       width: 100%;
@@ -312,7 +314,7 @@
             <label for="selectStartPerson" class="block text-xs font-bold text-zinc-200">本月輪序首位</label>
             <span id="startPersonHint" class="text-[11px] text-amber-300/90">預設從第一位開始</span>
           </div>
-          <select id="selectStartPerson" class="bg-[#0b0d12] border border-appBorder focus:border-amber-400 rounded-xl px-3 py-2 text-sm font-bold text-white focus:outline-none">
+          <select id="selectStartPerson" class="bg-[#0b0d12] border border-appBorder focus:border-amber-400 rounded-xl px-3 py-2 text-[16px] font-bold text-white focus:outline-none">
           </select>
         </div>
 
@@ -496,9 +498,9 @@
   <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-[90vw] max-w-sm text-center px-4 py-3 rounded-2xl bg-[#1f242d]/95 border border-amber-400/40 text-xs font-semibold text-white shadow-2xl opacity-0 pointer-events-none transition-all duration-300 leading-relaxed">
   </div>
 
-  <script src="js/common.js?v=1"></script>
-  <script src="js/overtime.js?v=1"></script>
-  <script src="js/store.js?v=1"></script>
-  <script src="js/app.js?v=1"></script>
+  <script src="js/common.js?v=2"></script>
+  <script src="js/overtime.js?v=2"></script>
+  <script src="js/store.js?v=2"></script>
+  <script src="js/app.js?v=2"></script>
 </body>
 </html>

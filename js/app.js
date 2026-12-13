@@ -124,3 +124,17 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();
+
+// 舊版 iOS 不吃 touch-action 時的保險：攔掉「點兩下放大」與雙指縮放手勢
+(function () {
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', (e) => {
+    const now = Date.now();
+    if (now - lastTouchEnd <= 350) {
+      e.preventDefault();
+      if (e.target && typeof e.target.click === 'function') e.target.click();
+    }
+    lastTouchEnd = now;
+  }, { passive: false });
+  document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+})();
