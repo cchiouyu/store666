@@ -34,6 +34,7 @@
       staffOfficialDuties: {},// { '芳瑞': ['YYYY-MM-DD', ...] }
       monthStartPerson: {},   // { 'YYYY-MM': '明勳' }
       monthResults: {},       // { 'YYYY-MM': { ... } }
+      substitutions: {},      // 代班 { 'YYYY-MM-DD': { 原加班人: 代班人 } }
       lastSavedAt: '',
     };
 
@@ -53,6 +54,7 @@
       state.staffOfficialDuties = obj(parsed.staffOfficialDuties);
       state.monthStartPerson = obj(parsed.monthStartPerson);
       state.monthResults = obj(parsed.monthResults);
+      state.substitutions = obj(parsed.substitutions);
       if (typeof parsed.lastSavedAt === 'string') state.lastSavedAt = parsed.lastSavedAt;
     }
 
@@ -73,6 +75,7 @@
         staffOfficialDuties: state.staffOfficialDuties,
         monthStartPerson: state.monthStartPerson,
         monthResults: state.monthResults,
+        substitutions: state.substitutions,
         lastSavedAt: state.lastSavedAt,
       };
     }
@@ -246,6 +249,18 @@
       return countedDays.size;
     }
 
+    /** 該人員當月已累積的加班（含代班）＋公差總天數 */
+    function getMonthOTCount(person, year, month, assignedOTSet) {
+      const prefix = `${year}-${pad2(month)}-`;
+      const countedDays = new Set();
+      if (assignedOTSet) assignedOTSet.forEach((k) => { if (k.startsWith(prefix)) countedDays.add(k); });
+      getStaffDutySet(person).forEach((k) => { if (k.startsWith(prefix)) countedDays.add(k); });
+      return countedDays.size;
+    }
+
+    const MONTH_MAX_OT = 5;       // 每月最多 5 天（含公差、代班）
+    const FIRST_HALF_MAX_OT = 3;  // 1–15 號最多 3 天（含公差、代班）
+
 
     // =========================================================================
     // 4. 預排加班核心演算法
@@ -262,7 +277,7 @@
       const stats = {};
       const assignedOTByStaff = {};
       STAFF.forEach((name) => {
-        stats[name] = { count: 0, dates: [], passCount: 0, passDates: [] };
+        stats[name] = { count: 0, dates: [], passCount: 0, passDates: [], subOutDates: [] };
         assignedOTByStaff[name] = new Set();
       });
 
@@ -292,6 +307,33 @@
 
         const assigned = [];
         const passed = [];
+        const subs = [];       // 成功的代班 [{ from, to }]
+        const subIssues = [];  // 無效的代班 [{ from, to, reason }]
+        const daySubs = (state.substitutions[dateKey] && typeof state.substitutions[dateKey] === 'object')
+          ? state.substitutions[dateKey]
+          : {};
+
+        /** 套用所有加班規則，回傳不能排的原因（可以排則回傳 null）；輪序與代班共用 */
+        const checkRules = (person) => {
+          // 規則 1：當天有公差
+          if (getStaffDutySet(person).has(dateKey)) return '公差';
+          // 規則 2：特休 + 原休假連休 ≥ 4 天，且含 ≥ 2 天特休
+          if (getConsecutiveOffInfo(person, year, month, day).isQualifyingPass) return '連休';
+          // 規則 3：排入此加班會連續上班 ≥ 7 天
+          if (getConsecutiveWorkStreakIfWorking(person, year, month, day, assignedOTByStaff[person]) >= 7) return '連上7天';
+          // 規則 4：每月 1–15 號最多 3 天（含公差、代班）
+          if (day <= 15 && getFirstHalfOTCount(person, year, month, assignedOTByStaff[person]) >= FIRST_HALF_MAX_OT) return '1-15滿3次';
+          // 規則 5：每月最多 5 天（含公差、代班）
+          if (getMonthOTCount(person, year, month, assignedOTByStaff[person]) >= MONTH_MAX_OT) return '月滿5次';
+          return null;
+        };
+
+        const assignPerson = (person, label) => {
+          assigned.push(person);
+          assignedOTByStaff[person].add(dateKey);
+          stats[person].count += 1;
+          stats[person].dates.push(`${month}/${day}(${otShift}班${label || ''})`);
+        };
         const addPass = (candidate, reason) => {
           if (!passed.some((p) => p.name === candidate)) {
             passed.push({ name: candidate, reason });
@@ -311,36 +353,38 @@
 
             if (assigned.includes(candidate)) continue;
 
-            // 規則 1：當天有公差 -> 公差 Pass
-            if (getStaffDutySet(candidate).has(dateKey)) {
-              addPass(candidate, '公差');
+            const passReason = checkRules(candidate);
+            if (passReason) {
+              addPass(candidate, passReason);
               continue;
             }
 
-            // 規則 2：特休 + 原休假連休 ≥ 4 天，且含 ≥ 2 天特休 -> 連休 Pass
-            if (getConsecutiveOffInfo(candidate, year, month, day).isQualifyingPass) {
-              addPass(candidate, '連休');
-              continue;
+            // 代班：輪序算 candidate 用掉，次數與上限算在代班人身上；代班人同樣要過全部規則
+            const subTo = daySubs[candidate];
+            if (subTo) {
+              let subReason = null;
+              if (!STAFF.includes(subTo) || subTo === candidate) subReason = '代班人不正確';
+              else if (assigned.includes(subTo)) subReason = '當天已在加班';
+              else subReason = checkRules(subTo);
+
+              if (!subReason) {
+                subs.push({ from: candidate, to: subTo });
+                stats[candidate].subOutDates.push(`${month}/${day}(由${subTo}代)`);
+                assignPerson(subTo, `・代${candidate}`);
+                continue;
+              }
+              subIssues.push({ from: candidate, to: subTo, reason: subReason });
             }
 
-            // 規則 3：排入此加班會連續上班 ≥ 7 天 -> 連上7天 Pass
-            if (getConsecutiveWorkStreakIfWorking(candidate, year, month, day, assignedOTByStaff[candidate]) >= 7) {
-              addPass(candidate, '連上7天');
-              continue;
-            }
-
-            // 規則 4：每月 1–15 號每人最多 3 次（含公差） -> 1-15滿3次 Pass
-            if (day <= 15 && getFirstHalfOTCount(candidate, year, month, assignedOTByStaff[candidate]) >= 3) {
-              addPass(candidate, '1-15滿3次');
-              continue;
-            }
-
-            assigned.push(candidate);
-            assignedOTByStaff[candidate].add(dateKey);
-            stats[candidate].count += 1;
-            stats[candidate].dates.push(`${month}/${day}(${otShift}班)`);
+            assignPerson(candidate, '');
           }
         }
+
+        // 設定了代班，但原加班人這天沒輪到（例如需求人數改了）
+        Object.keys(daySubs).forEach((from) => {
+          const used = subs.some((s) => s.from === from) || subIssues.some((s) => s.from === from);
+          if (!used) subIssues.push({ from, to: daySubs[from], reason: `${from}這天沒輪到加班` });
+        });
 
         dayResults.push({
           dateKey,
@@ -351,6 +395,8 @@
           requiredOT,
           assigned,
           passed,
+          subs,
+          subIssues,
           shortage: Math.max(0, requiredOT - assigned.length),
         });
       }
@@ -661,7 +707,7 @@
         qDatesEl.innerHTML = '<span class="text-xs text-zinc-400">本月目前無輪到加班</span>';
       } else {
         qDatesEl.innerHTML = qStats.dates.map((dStr) => {
-          const isDay = dStr.includes('(早班)');
+          const isDay = dStr.includes('(早班');
           const cls = isDay
             ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
             : 'bg-purple-500/20 text-purple-200 border-purple-400/40';
@@ -670,9 +716,12 @@
       }
 
       const qPassEl = document.getElementById('qiuyuPassInfo');
-      if (qStats.passDates.length > 0) {
+      const qInfo = [];
+      if (qStats.passDates.length > 0) qInfo.push(`本月 Pass 紀錄：${qStats.passDates.join('、')}`);
+      if (qStats.subOutDates && qStats.subOutDates.length > 0) qInfo.push(`請人代班：${qStats.subOutDates.join('、')}`);
+      if (qInfo.length > 0) {
         qPassEl.classList.remove('hidden');
-        qPassEl.textContent = `本月 Pass 紀錄：${qStats.passDates.join('、')}`;
+        qPassEl.textContent = qInfo.join('｜');
       } else {
         qPassEl.classList.add('hidden');
       }
@@ -684,15 +733,28 @@
           ? 'bg-sky-500/20 text-sky-300 border-sky-400/30'
           : 'bg-purple-500/20 text-purple-300 border-purple-400/30';
 
+        const daySubsList = Array.isArray(d.subs) ? d.subs : [];
         const assignedHtml = d.assigned.length > 0
           ? d.assigned.map((name) => {
+              const sub = daySubsList.find((s) => s.to === name);
+              const from = sub ? sub.from : name; // 點代班人時，改的是原加班人的代班設定
               const isFocus = name === FOCUS_PERSON;
               const pillCls = isFocus
                 ? 'bg-amber-400 text-black font-extrabold ring-2 ring-amber-300/60'
-                : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 font-bold';
-              return `<span class="text-xs px-2.5 py-1 rounded-lg ${pillCls}">${name}</span>`;
+                : sub
+                  ? 'bg-teal-500/20 text-teal-100 border border-dashed border-teal-300/60 font-bold'
+                  : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 font-bold';
+              const subTag = sub ? `<span class="text-[10px] font-semibold opacity-80">代${sub.from}</span>` : '';
+              return `<button type="button" data-sub-date="${d.dateKey}" data-sub-from="${from}" class="text-xs px-2.5 py-1 rounded-lg flex items-center gap-1 active:scale-95 transition ${pillCls}">${name}${subTag}</button>`;
             }).join('')
           : '<span class="text-xs text-zinc-500">無需加班</span>';
+
+        const issueList = Array.isArray(d.subIssues) ? d.subIssues : [];
+        const issueHtml = issueList.length > 0
+          ? `<div class="pt-1.5 mt-1.5 border-t border-rose-400/30 flex flex-wrap gap-1.5 items-center text-[11px]">
+               ${issueList.map((s) => `<button type="button" data-sub-date="${d.dateKey}" data-sub-from="${s.from}" class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-400/30 text-left">⚠️ ${s.to} 代 ${s.from} 無效：${s.reason}（點此修改）</button>`).join('')}
+             </div>`
+          : '';
 
         const shortageHtml = d.shortage > 0
           ? `<span class="text-xs font-bold px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-400/40">缺 ${d.shortage} 人</span>`
@@ -719,6 +781,7 @@
               </div>
             </div>
             ${passHtml}
+            ${issueHtml}
           </div>
         `;
       }).join('');
@@ -730,7 +793,8 @@
         const isFocus = name === FOCUS_PERSON;
         const borderCls = isFocus ? 'border-amber-400/50 bg-amber-500/10' : 'border-appBorder bg-[#0b0d12]/70';
         const datesText = s.dates.length > 0 ? s.dates.join('、') : '無';
-        const passText = s.passDates.length > 0 ? `<div class="text-[10px] text-zinc-400 mt-0.5">Pass：${s.passDates.join('、')}</div>` : '';
+        const passText = (s.passDates.length > 0 ? `<div class="text-[10px] text-zinc-400 mt-0.5">Pass：${s.passDates.join('、')}</div>` : '')
+          + (s.subOutDates && s.subOutDates.length > 0 ? `<div class="text-[10px] text-teal-300/80 mt-0.5">請人代班：${s.subOutDates.join('、')}</div>` : '');
 
         return `
           <div class="rounded-xl border ${borderCls} p-2.5 flex flex-col justify-between gap-1">
@@ -758,7 +822,13 @@
 
       res.days.forEach((d) => {
         if (d.requiredOT === 0 && d.passed.length === 0) return;
-        const names = d.assigned.length > 0 ? d.assigned.join('、') : '無';
+        const daySubsList = Array.isArray(d.subs) ? d.subs : [];
+        const names = d.assigned.length > 0
+          ? d.assigned.map((n) => {
+              const sub = daySubsList.find((s) => s.to === n);
+              return sub ? `${n}(代${sub.from})` : n;
+            }).join('、')
+          : '無';
         const shortStr = d.shortage > 0 ? `（缺${d.shortage}人）` : '';
         const passStr = d.passed.length > 0
           ? ` [${d.passed.map((p) => `${p.name}-${p.reason}Pass`).join('、')}]`
@@ -778,6 +848,123 @@
       Common.copyText(lines.join('\n'), '已複製 LINE 文字版排班表！');
     }
 
+
+    // =========================================================================
+    // 代班設定視窗
+    // =========================================================================
+    let subPicker = null; // { dateKey, from }
+
+    /** 用「試算」判斷每個人能不能幫 from 代這天：把代班套上去重算當月，看有沒有被規則擋下 */
+    function getSubOptions(dateKey, from) {
+      const { year, month } = Common.parseDateKey(dateKey);
+      const original = state.substitutions[dateKey];
+      const backup = original ? { ...original } : null;
+      const options = [];
+
+      STAFF.forEach((name) => {
+        if (name === from) return;
+        state.substitutions[dateKey] = { ...(backup || {}), [from]: name };
+        computeMonthSchedule(year, month);
+        const res = state.monthResults[formatMonthKey(year, month)];
+        const dayRes = res && res.days.find((d) => d.dateKey === dateKey);
+        const ok = dayRes && dayRes.subs.some((s) => s.from === from && s.to === name);
+        const issue = dayRes && dayRes.subIssues.find((s) => s.from === from);
+        options.push({ name, ok: Boolean(ok), reason: ok ? '' : (issue ? issue.reason : '無法代班') });
+      });
+
+      if (backup) state.substitutions[dateKey] = backup;
+      else delete state.substitutions[dateKey];
+      recomputeAll();
+      return options;
+    }
+
+    function ensureSubPickerEl() {
+      let el = document.getElementById('subPicker');
+      if (el) return el;
+      el = document.createElement('div');
+      el.id = 'subPicker';
+      el.className = 'hidden fixed inset-0 z-50 bg-black/60 flex items-end justify-center';
+      el.innerHTML = `
+        <div class="w-full max-w-md bg-appCard border-t border-appBorder rounded-t-3xl p-4 space-y-3 max-h-[80vh] overflow-y-auto" style="padding-bottom: calc(20px + env(safe-area-inset-bottom));">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h3 id="subPickerTitle" class="text-sm font-extrabold text-white"></h3>
+              <p class="text-[11px] text-zinc-400 mt-0.5">代班人同樣受全部規則限制（公差、連休、連上 7 天、1–15 號最多 3 天、每月最多 5 天）</p>
+            </div>
+            <button type="button" data-sub-close class="w-8 h-8 shrink-0 rounded-full bg-white/5 text-zinc-300 flex items-center justify-center">✕</button>
+          </div>
+          <div id="subPickerCurrent"></div>
+          <div id="subPickerList" class="grid grid-cols-2 gap-1.5"></div>
+        </div>`;
+      document.body.appendChild(el);
+
+      el.addEventListener('click', (e) => {
+        if (e.target === el || e.target.closest('[data-sub-close]')) {
+          closeSubPicker();
+          return;
+        }
+        const pick = e.target.closest('button[data-sub-pick]');
+        if (pick && subPicker) {
+          setSubstitution(subPicker.dateKey, subPicker.from, pick.getAttribute('data-sub-pick'));
+          return;
+        }
+        if (e.target.closest('[data-sub-clear]') && subPicker) {
+          setSubstitution(subPicker.dateKey, subPicker.from, null);
+        }
+      });
+      return el;
+    }
+
+    function openSubPicker(dateKey, from) {
+      subPicker = { dateKey, from };
+      const el = ensureSubPickerEl();
+      const { month, day } = Common.parseDateKey(dateKey);
+      const current = state.substitutions[dateKey] && state.substitutions[dateKey][from];
+
+      document.getElementById('subPickerTitle').textContent = `${month}/${day} 找人幫「${from}」代班`;
+      document.getElementById('subPickerCurrent').innerHTML = current
+        ? `<div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-teal-500/10 border border-teal-400/30 text-xs">
+             <span class="text-teal-200">目前：<b>${current}</b> 代 ${from}</span>
+             <button type="button" data-sub-clear class="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 font-bold">取消代班</button>
+           </div>`
+        : '';
+
+      const options = getSubOptions(dateKey, from);
+      document.getElementById('subPickerList').innerHTML = options.map((o) => {
+        const isCur = o.name === current;
+        if (o.ok) {
+          return `<button type="button" data-sub-pick="${o.name}" class="px-3 py-2.5 rounded-xl border text-left active:scale-95 transition ${isCur ? 'bg-teal-400 text-black border-teal-300' : 'bg-[#0b0d10] border-teal-400/40 text-white'}">
+                    <span class="block text-sm font-extrabold">${o.name}</span>
+                    <span class="block text-[10px] ${isCur ? 'text-black/70' : 'text-teal-300'}">${isCur ? '目前代班人' : '可以代班'}</span>
+                  </button>`;
+        }
+        return `<div class="px-3 py-2.5 rounded-xl border border-appBorder/60 bg-[#0b0d10]/50 opacity-50">
+                  <span class="block text-sm font-bold text-zinc-400">${o.name}</span>
+                  <span class="block text-[10px] text-rose-300">${o.reason}</span>
+                </div>`;
+      }).join('');
+
+      el.classList.remove('hidden');
+    }
+
+    function closeSubPicker() {
+      subPicker = null;
+      const el = document.getElementById('subPicker');
+      if (el) el.classList.add('hidden');
+    }
+
+    function setSubstitution(dateKey, from, to) {
+      if (to) {
+        state.substitutions[dateKey] = { ...(state.substitutions[dateKey] || {}), [from]: to };
+      } else if (state.substitutions[dateKey]) {
+        delete state.substitutions[dateKey][from];
+        if (Object.keys(state.substitutions[dateKey]).length === 0) delete state.substitutions[dateKey];
+      }
+      closeSubPicker();
+      onDataChanged();
+      renderStaffChipsAndCalendar();
+      Common.showToast(to ? `已設定 ${to} 代 ${from}（${Common.parseDateKey(dateKey).month}/${Common.parseDateKey(dateKey).day}）` : `已取消 ${from} 的代班`);
+    }
 
     /** 只把重算後的結果寫回本機（不更新「已自動儲存」時間），避免下個月輪序首位因結果沒存而跑掉 */
     function persistQuietly() {
@@ -854,6 +1041,9 @@
         Object.keys(state.leaveCounts).forEach((k) => {
           if (k.startsWith(prefix)) delete state.leaveCounts[k];
         });
+        Object.keys(state.substitutions).forEach((k) => {
+          if (k.startsWith(prefix)) delete state.substitutions[k];
+        });
         renderLeaveCountsList();
         onDataChanged();
         Common.showToast('已重置本月加班需求人數');
@@ -905,6 +1095,13 @@
       });
 
       document.getElementById('btnCopyLine').addEventListener('click', copyLineText);
+
+      // 點每日明細的人名（或無效代班提示）→ 設定代班
+      document.getElementById('dailyResultsList').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-sub-date]');
+        if (!btn) return;
+        openSubPicker(btn.getAttribute('data-sub-date'), btn.getAttribute('data-sub-from'));
+      });
     }
 
     // =========================================================================
