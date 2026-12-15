@@ -273,133 +273,212 @@
       let pointer = STAFF.indexOf(startInfo.person);
       if (pointer < 0) pointer = 0;
 
-      // 初始化每位人員的統計與已排加班集合（納入上個月已排加班以支援跨月連上 7 天檢查）
       const stats = {};
-      const assignedOTByStaff = {};
+      const baseOT = {};     // 輪序用：只算「輪到的班」，不受代班影響（代班不會讓人跳過自己的順位）
+      const prevActual = {}; // 上個月實際出勤（含代班），檢查跨月連上 7 天用
       STAFF.forEach((name) => {
         stats[name] = { count: 0, dates: [], passCount: 0, passDates: [], subOutDates: [] };
-        assignedOTByStaff[name] = new Set();
+        baseOT[name] = new Set();
+        prevActual[name] = new Set();
       });
 
       const prevRes = state.monthResults[getPrevMonthKey(year, month)];
       if (prevRes && Array.isArray(prevRes.days)) {
         prevRes.days.forEach((d) => {
-          if (Array.isArray(d.assigned)) {
-            d.assigned.forEach((name) => {
-              if (assignedOTByStaff[name]) assignedOTByStaff[name].add(d.dateKey);
-            });
-          }
+          const base = Array.isArray(d.baseAssigned) ? d.baseAssigned : d.assigned;
+          (base || []).forEach((name) => { if (baseOT[name]) baseOT[name].add(d.dateKey); });
+          (d.assigned || []).forEach((name) => { if (prevActual[name]) prevActual[name].add(d.dateKey); });
         });
       }
 
-      const dayResults = [];
+      /** 套用全部加班規則，回傳不能排的原因（可以則回傳 null） */
+      const ruleReason = (person, day, dateKey, otSet) => {
+        // 規則 1：當天有公差
+        if (getStaffDutySet(person).has(dateKey)) return '公差';
+        // 規則 2：特休 + 原休假連休 ≥ 4 天，且含 ≥ 2 天特休
+        if (getConsecutiveOffInfo(person, year, month, day).isQualifyingPass) return '連休';
+        // 規則 3：排入此加班會連續上班 ≥ 7 天
+        if (getConsecutiveWorkStreakIfWorking(person, year, month, day, otSet) >= 7) return '連上7天';
+        // 規則 4：每月 1–15 號最多 3 天（含公差、代班）
+        if (day <= 15 && getFirstHalfOTCount(person, year, month, otSet) >= FIRST_HALF_MAX_OT) return '1-15滿3次';
+        // 規則 5：每月最多 5 天（含公差、代班）
+        if (getMonthOTCount(person, year, month, otSet) >= MONTH_MAX_OT) return '月滿5次';
+        return null;
+      };
 
+      // -------------------------------------------------------------------
+      // 第一階段：輪序（完全不看代班，順位與 Pass 都跟沒有代班時一樣）
+      // -------------------------------------------------------------------
+      const dayResults = [];
       for (let day = 1; day <= daysInMonth; day++) {
         if (getCShift(year, month, day) !== '休') continue;
 
         const dateKey = formatDateKey(year, month, day);
         const wd = new Date(year, month - 1, day).getDay();
-        const weekday = WEEKDAY_NAMES[wd];
         const team = state.weekdayMap[wd] || 'A';
         const otShift = Common.teamShiftZh(team, year, month, day); // 支援班當天是早班或夜班
         const needCount = typeof state.leaveCounts[dateKey] === 'number' ? state.leaveCounts[dateKey] : 0;
         const requiredOT = getRequiredOT(needCount);
 
-        const assigned = [];
+        const baseAssigned = [];
         const passed = [];
-        const subs = [];       // 成功的代班 [{ from, to }]
-        const subIssues = [];  // 無效的代班 [{ from, to, reason }]
-        const daySubs = (state.substitutions[dateKey] && typeof state.substitutions[dateKey] === 'object')
-          ? state.substitutions[dateKey]
-          : {};
-
-        /** 套用所有加班規則，回傳不能排的原因（可以排則回傳 null）；輪序與代班共用 */
-        const checkRules = (person) => {
-          // 規則 1：當天有公差
-          if (getStaffDutySet(person).has(dateKey)) return '公差';
-          // 規則 2：特休 + 原休假連休 ≥ 4 天，且含 ≥ 2 天特休
-          if (getConsecutiveOffInfo(person, year, month, day).isQualifyingPass) return '連休';
-          // 規則 3：排入此加班會連續上班 ≥ 7 天
-          if (getConsecutiveWorkStreakIfWorking(person, year, month, day, assignedOTByStaff[person]) >= 7) return '連上7天';
-          // 規則 4：每月 1–15 號最多 3 天（含公差、代班）
-          if (day <= 15 && getFirstHalfOTCount(person, year, month, assignedOTByStaff[person]) >= FIRST_HALF_MAX_OT) return '1-15滿3次';
-          // 規則 5：每月最多 5 天（含公差、代班）
-          if (getMonthOTCount(person, year, month, assignedOTByStaff[person]) >= MONTH_MAX_OT) return '月滿5次';
-          return null;
-        };
-
-        const assignPerson = (person, label) => {
-          assigned.push(person);
-          assignedOTByStaff[person].add(dateKey);
-          stats[person].count += 1;
-          stats[person].dates.push(`${month}/${day}(${otShift}班${label || ''})`);
-        };
-        const addPass = (candidate, reason) => {
-          if (!passed.some((p) => p.name === candidate)) {
-            passed.push({ name: candidate, reason });
-            stats[candidate].passCount += 1;
-            stats[candidate].passDates.push(`${month}/${day}(${reason})`);
-          }
-        };
 
         if (requiredOT > 0) {
           let attempts = 0;
-          const maxAttempts = STAFF.length;
-
-          while (assigned.length < requiredOT && attempts < maxAttempts) {
+          while (baseAssigned.length < requiredOT && attempts < STAFF.length) {
             const candidate = STAFF[pointer];
             pointer = (pointer + 1) % STAFF.length;
             attempts++;
+            if (baseAssigned.includes(candidate)) continue;
 
-            if (assigned.includes(candidate)) continue;
-
-            const passReason = checkRules(candidate);
-            if (passReason) {
-              addPass(candidate, passReason);
+            const reason = ruleReason(candidate, day, dateKey, baseOT[candidate]);
+            if (reason) {
+              passed.push({ name: candidate, reason });
+              stats[candidate].passCount += 1;
+              stats[candidate].passDates.push(`${month}/${day}(${reason})`);
               continue;
             }
-
-            // 代班：輪序算 candidate 用掉，次數與上限算在代班人身上；代班人同樣要過全部規則
-            const subTo = daySubs[candidate];
-            if (subTo) {
-              let subReason = null;
-              if (!STAFF.includes(subTo) || subTo === candidate) subReason = '代班人不正確';
-              else if (assigned.includes(subTo)) subReason = '當天已在加班';
-              else subReason = checkRules(subTo);
-
-              if (!subReason) {
-                subs.push({ from: candidate, to: subTo });
-                stats[candidate].subOutDates.push(`${month}/${day}(由${subTo}代)`);
-                assignPerson(subTo, `・代${candidate}`);
-                continue;
-              }
-              subIssues.push({ from: candidate, to: subTo, reason: subReason });
-            }
-
-            assignPerson(candidate, '');
+            baseAssigned.push(candidate);
+            baseOT[candidate].add(dateKey);
           }
         }
-
-        // 設定了代班，但原加班人這天沒輪到（例如需求人數改了）
-        Object.keys(daySubs).forEach((from) => {
-          const used = subs.some((s) => s.from === from) || subIssues.some((s) => s.from === from);
-          if (!used) subIssues.push({ from, to: daySubs[from], reason: `${from}這天沒輪到加班` });
-        });
 
         dayResults.push({
           dateKey,
           day,
-          weekday,
+          weekday: WEEKDAY_NAMES[wd],
           team,
           otShift,
           requiredOT,
-          assigned,
+          baseAssigned,
+          assigned: baseAssigned.slice(),
           passed,
-          subs,
-          subIssues,
-          shortage: Math.max(0, requiredOT - assigned.length),
+          subs: [],
+          subIssues: [],
+          shortage: Math.max(0, requiredOT - baseAssigned.length),
         });
       }
+
+      // -------------------------------------------------------------------
+      // 第二階段：套上代班，檢查「實際出勤」每個人都符合規則
+      //   - 代班人當天不符合規則 → 這筆代班無效
+      //   - 代班人因為多上了代班，自己原本的班會違反規則 → 自己那天必須有人代，
+      //     否則他去代別人的那筆代班不成立
+      // -------------------------------------------------------------------
+      const slotSubs = []; // { dayRes, from, to, active, reason }
+      dayResults.forEach((d) => {
+        const daySubs = (state.substitutions[d.dateKey] && typeof state.substitutions[d.dateKey] === 'object')
+          ? state.substitutions[d.dateKey]
+          : {};
+        Object.keys(daySubs).forEach((from) => {
+          const to = daySubs[from];
+          if (!d.baseAssigned.includes(from)) {
+            d.subIssues.push({ from, to, reason: `${from}這天沒輪到加班` });
+          } else if (!STAFF.includes(to) || to === from) {
+            d.subIssues.push({ from, to, reason: '代班人不正確' });
+          } else {
+            slotSubs.push({ dayRes: d, from, to, active: true, reason: '' });
+          }
+        });
+      });
+
+      const needCover = []; // { dayRes, person, reason }
+      const deactivate = (s, reason) => { s.active = false; s.reason = reason; };
+
+      for (let guard = 0; guard < 100; guard++) {
+        // 依目前有效的代班算出每天實際出勤的人
+        const actualOT = {};
+        STAFF.forEach((name) => { actualOT[name] = new Set(prevActual[name]); });
+        let conflict = null;
+        dayResults.forEach((d) => {
+          d.assigned = d.baseAssigned.map((p) => {
+            const s = slotSubs.find((x) => x.active && x.dayRes === d && x.from === p);
+            return s ? s.to : p;
+          });
+          d.assigned.forEach((p) => actualOT[p].add(d.dateKey));
+          if (!conflict) {
+            const dup = slotSubs.find((x) => x.active && x.dayRes === d && d.assigned.filter((p) => p === x.to).length > 1);
+            if (dup) conflict = dup;
+          }
+        });
+        if (conflict) {
+          deactivate(conflict, '當天已在加班');
+          continue;
+        }
+
+        let changed = false;
+        for (const d of dayResults) {
+          for (const worker of d.assigned) {
+            const others = new Set(actualOT[worker]);
+            others.delete(d.dateKey);
+            const reason = ruleReason(worker, d.day, d.dateKey, others);
+            if (!reason) continue;
+
+            const subHere = slotSubs.find((x) => x.active && x.dayRes === d && x.to === worker);
+            if (subHere) {
+              // 先看是不是「他自己原本的班」造成的：拿掉他自己某天的班後就沒問題 → 那天需要有人代
+              const ownDays = dayResults.filter((od) => od !== d
+                && od.baseAssigned.includes(worker)
+                && od.assigned.includes(worker));
+              ownDays.sort((a, b) => Math.abs(a.day - d.day) - Math.abs(b.day - d.day));
+              const culprit = ownDays.find((od) => {
+                const without = new Set(others);
+                without.delete(od.dateKey);
+                return !ruleReason(worker, d.day, d.dateKey, without);
+              });
+              if (culprit) {
+                deactivate(subHere, `${worker} ${month}/${culprit.day} 自己的班會讓他「${reason}」，要先找人代${worker} ${month}/${culprit.day}`);
+                if (!needCover.some((n) => n.dayRes === culprit && n.person === worker)) {
+                  needCover.push({ dayRes: culprit, person: worker, reason, forDay: d.day, forFrom: subHere.from });
+                }
+              } else {
+                deactivate(subHere, reason);
+              }
+              changed = true;
+              break;
+            }
+            // 原本就是他的班：找他這個月去代別人的班（離這天最近的那筆）讓它不成立
+            const mySubs = slotSubs.filter((x) => x.active && x.to === worker);
+            if (mySubs.length > 0) {
+              mySubs.sort((a, b) => Math.abs(a.dayRes.day - d.day) - Math.abs(b.dayRes.day - d.day));
+              const target = mySubs[0];
+              deactivate(target, `${worker} ${month}/${d.day} 自己的班會讓他「${reason}」，要先找人代${worker} ${month}/${d.day}`);
+              if (!needCover.some((n) => n.dayRes === d && n.person === worker)) {
+                needCover.push({ dayRes: d, person: worker, reason, forDay: target.dayRes.day, forFrom: target.from });
+              }
+              changed = true;
+              break;
+            }
+          }
+          if (changed) break;
+        }
+        if (!changed) break;
+      }
+
+      // 整理結果與統計
+      slotSubs.forEach((s) => {
+        if (s.active) s.dayRes.subs.push({ from: s.from, to: s.to });
+        else s.dayRes.subIssues.push({ from: s.from, to: s.to, reason: s.reason });
+      });
+      needCover.forEach((n) => {
+        // 若之後已經有人代了這天，就不用再提示
+        if (n.dayRes.subs.some((s) => s.from === n.person)) return;
+        n.dayRes.needCover = (n.dayRes.needCover || []).concat({
+          person: n.person,
+          reason: n.reason,
+          forDay: n.forDay,
+          forFrom: n.forFrom,
+        });
+      });
+
+      dayResults.forEach((d) => {
+        d.assigned.forEach((p) => {
+          const sub = d.subs.find((s) => s.to === p);
+          stats[p].count += 1;
+          stats[p].dates.push(`${month}/${d.day}(${d.otShift}班${sub ? `・代${sub.from}` : ''})`);
+        });
+        d.subs.forEach((s) => stats[s.from].subOutDates.push(`${month}/${d.day}(由${s.to}代)`));
+      });
 
       state.monthResults[mKey] = {
         year,
@@ -749,6 +828,12 @@
             }).join('')
           : '<span class="text-xs text-zinc-500">無需加班</span>';
 
+        const coverList = Array.isArray(d.needCover) ? d.needCover : [];
+        const coverHtml = coverList.length > 0
+          ? `<div class="pt-1.5 mt-1.5 border-t border-amber-400/30 flex flex-wrap gap-1.5 items-center text-[11px]">
+               ${coverList.map((c) => `<button type="button" data-sub-date="${d.dateKey}" data-sub-from="${c.person}" class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-400/40 text-left">👉 ${c.person}這天要有人代（${c.reason}），${res.month}/${c.forDay} 代${c.forFrom}才會成立（點此找人）</button>`).join('')}
+             </div>`
+          : '';
         const issueList = Array.isArray(d.subIssues) ? d.subIssues : [];
         const issueHtml = issueList.length > 0
           ? `<div class="pt-1.5 mt-1.5 border-t border-rose-400/30 flex flex-wrap gap-1.5 items-center text-[11px]">
@@ -782,6 +867,7 @@
             </div>
             ${passHtml}
             ${issueHtml}
+            ${coverHtml}
           </div>
         `;
       }).join('');
