@@ -210,7 +210,11 @@
     }
   }
 
+  // 版次：每次更新網站時 +1，並同步修改 version.json 與 index.html 的 ?v=
+  const APP_VERSION = 9;
+
   window.Common = {
+    APP_VERSION,
     MS_PER_DAY,
     WEEKDAY_NAMES,
     pad2,

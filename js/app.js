@@ -121,6 +121,36 @@
     }
   }
 
+  // ---------------- 版次顯示與新版偵測 ----------------
+  function showVersion() {
+    const el = document.getElementById('appVersion');
+    if (el) el.textContent = `v${Common.APP_VERSION}`;
+  }
+
+  function checkForUpdate() {
+    fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const latest = data && Number(data.version);
+        if (!latest || latest <= Common.APP_VERSION) return;
+        const banner = document.getElementById('updateBanner');
+        if (!banner) return;
+        banner.textContent = `有新版本 v${latest}（目前 v${Common.APP_VERSION}），點此更新`;
+        banner.classList.remove('hidden');
+        banner.onclick = () => {
+          // 換一個網址強制重新抓，避開 iPhone 的快取
+          window.location.replace(`${window.location.pathname}?v=${latest}&t=${Date.now()}`);
+        };
+      })
+      .catch(() => {});
+  }
+
+  document.addEventListener('DOMContentLoaded', () => { showVersion(); checkForUpdate(); });
+  if (document.readyState !== 'loading') { showVersion(); checkForUpdate(); }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForUpdate();
+  });
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 })();
