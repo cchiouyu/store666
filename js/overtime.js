@@ -379,6 +379,12 @@
               actualOT[candidate].add(dateKey);
               ownOT[candidate].add(dateKey);
             }
+
+            // 整輪問完還是缺人：下一位從「最後一個有排到的人」的下一位開始，
+            // 而不是繞回這天一開始的人
+            if (baseAssigned.length < requiredOT && baseAssigned.length > 0) {
+              pointer = (STAFF.indexOf(baseAssigned[baseAssigned.length - 1]) + 1) % STAFF.length;
+            }
           }
 
           // 設定了代班，但原加班人這天沒輪到
